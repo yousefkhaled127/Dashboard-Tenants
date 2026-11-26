@@ -393,6 +393,15 @@ async function saveEdit() {
   if (!detailId.value) return
   saving.value = true
   try {
+    // احفظ الشهر القديم قبل التحديث
+    const oldDueDate = detail.value!.tenant_info.due_date
+    const newDueDate = editForm.due_date
+
+    const oldPeriod = oldDueDate ? oldDueDate.slice(0, 7) : ''
+    const newPeriod = newDueDate ? newDueDate.slice(0, 7) : ''
+    const periodChanged = oldPeriod && newPeriod && oldPeriod !== newPeriod
+
+    // 1. حفظ بيانات المستأجر
     await supervisor.updateTenant(detailId.value, {
       name: detail.value!.tenant_info.name,
       tenant_number: editForm.tenant_number,
@@ -405,7 +414,36 @@ async function saveEdit() {
       national_id: editForm.national_id,
       birth_date: editForm.birth_date,
     })
-    showToast('تم تحديث بيانات المستأجر')
+
+    // 2. نقل السدادات للشهر الجديد
+    if (periodChanged) {
+      try {
+        // جلب سدادات الشهر القديم من الـ API
+        const oldMonthData = await supervisor.showTenant(detailId.value, oldPeriod)
+        const paymentsToMove = oldMonthData.payments_ledger || []
+
+        let moved = 0
+        for (const payment of paymentsToMove) {
+          try {
+            await supervisor.editPayment(payment.id, { period: newPeriod })
+            moved++
+          } catch {
+            // تجاهل فشل سداد فردي
+          }
+        }
+
+        if (moved > 0) {
+          showToast(`تم تحديث البيانات ✓ — تم نقل ${moved} سداد من ${oldPeriod} إلى ${newPeriod}`)
+        } else {
+          showToast('تم تحديث بيانات المستأجر — لا توجد سدادات في الشهر القديم')
+        }
+      } catch {
+        showToast('تم تحديث البيانات — تعذّر نقل السدادات')
+      }
+    } else {
+      showToast('تم تحديث بيانات المستأجر')
+    }
+
     await openDetail(detailId.value)
     await fetchList()
   } catch (e: any) {

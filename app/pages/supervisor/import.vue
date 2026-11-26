@@ -307,7 +307,14 @@ async function parseFile() {
      * مع cellDates:true، التواريخ تيجي إما كـ JS Date أو كـ string "MM/DD/YY" أو "YYYY-MM-DD"
      */
     function parseDateCell(val: any): string {
-      if (!val && val !== 0) return ''
+      if (!val && val !== 0) {
+        // لو التاريخ فارغ، استخدم تاريخ اليوم
+        const now = new Date()
+        const y = now.getFullYear()
+        const mo = String(now.getMonth() + 1).padStart(2, '0')
+        const d  = String(now.getDate()).padStart(2, '0')
+        return `${y}-${mo}-${d}`
+      }
 
       // JS Date object (من cellDates:true)
       if (val instanceof Date) {
@@ -590,25 +597,66 @@ async function doImport() {
 }
 
 // ── download template ──
-function downloadTemplate() {
-  const token = useCookie<string>('tahsilat-token')
-  const link  = supervisor.importTemplate()
-  fetch(link, {
-    headers: {
-      Authorization: `Bearer ${token.value}`,
-      'ngrok-skip-browser-warning': 'true',
-      Accept: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json',
-    },
-  })
-    .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob() })
-    .then(blob => {
-      const url = URL.createObjectURL(blob)
-      const a   = document.createElement('a')
-      a.href = url; a.download = 'نموذج_استيراد_المستأجرين.xlsx'
-      document.body.appendChild(a); a.click()
-      document.body.removeChild(a); URL.revokeObjectURL(url)
+async function downloadTemplate() {
+  try {
+    // بناء النموذج محلياً بـ SheetJS مع معادلة =TODAY() لتاريخ الاستحقاق
+    const XLSX = await import('xlsx')
+
+    // صف العناوين
+    const headers = [
+      'رقم العقد', 'رقم المستأجر', 'اسم المستأجر', 'رقم الجوال',
+      'العقار والوحدة', 'تاريخ الاستحقاق', 'المحصل', 'المالك (اختياري)',
+      'الهدف الشهري', 'ملاحظات'
+    ]
+
+    // صف مثال — تاريخ الاستحقاق كـ formula =TODAY()
+    const example = [
+      '5454', '121212', 'محمد عبدالله', '0500000000',
+      'برج الأمل - وحدة 12', null, // سيُستبدل بالمعادلة
+      'المحصل الأول', 'المالك الأول',
+      '2000', 'ملاحظات تجريبية'
+    ]
+
+    const wb = XLSX.utils.book_new()
+    // نضيف الصفين كـ AOA
+    const ws = XLSX.utils.aoa_to_sheet([headers, example])
+
+    // نضع معادلة =TODAY() في خلية F2 (تاريخ الاستحقاق — العمود السادس، الصف الثاني)
+    ws['F2'] = { t: 'n', f: 'TODAY()', z: 'YYYY-MM-DD' }
+
+    // تنسيق العمود
+    ws['!cols'] = headers.map((h, i) => ({
+      wch: [8, 12, 18, 14, 22, 16, 16, 16, 12, 20][i] || 14
+    }))
+
+    // RTL direction
+    if (!wb.Workbook) wb.Workbook = {}
+    if (!wb.Workbook.Views) wb.Workbook.Views = []
+    wb.Workbook.Views[0] = { RTL: true }
+
+    XLSX.utils.book_append_sheet(wb, ws, 'Worksheet')
+    XLSX.writeFile(wb, 'نموذج_استيراد_المستأجرين.xlsx')
+  } catch (e) {
+    // fallback: تحميل من الـ API لو XLSX مش شغال
+    const token = useCookie<string>('tahsilat-token')
+    const link  = supervisor.importTemplate()
+    fetch(link, {
+      headers: {
+        Authorization: `Bearer ${token.value}`,
+        'ngrok-skip-browser-warning': 'true',
+        Accept: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json',
+      },
     })
-    .catch(() => showToast('تعذّر تحميل النموذج'))
+      .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob() })
+      .then(blob => {
+        const url = URL.createObjectURL(blob)
+        const a   = document.createElement('a')
+        a.href = url; a.download = 'نموذج_استيراد_المستأجرين.xlsx'
+        document.body.appendChild(a); a.click()
+        document.body.removeChild(a); URL.revokeObjectURL(url)
+      })
+      .catch(() => showToast('تعذّر تحميل النموذج'))
+  }
 }
 </script>
 
