@@ -49,8 +49,8 @@
       <!-- watermark -->
    
 <!-- TOP LEFT -->
-<img class="corner-art corner-top-left" src="../../../assets/image/imgmsls.png" alt="">
-<img class="corner-art corner-bottom-right" src="../../../assets/image/imgmsls2.png" alt="">
+<img class="corner-art corner-top-left" src="../../../assets/image/triangle.png" alt="">
+<img class="corner-art corner-bottom-right" src="../../../assets/image/triangle.png" alt="">
 
       <!-- ══ HEADER ══ -->
       <div class="hdr">
@@ -235,14 +235,14 @@ async function saveImage() {
 
 .corner-top-left {
   top: 0;
-  left: 0;
+  left: -3px;
 }
 
 .corner-bottom-right {
   bottom: 0;
-  right: 0;
+  right: -3px;
+    transform: rotate(180deg);
 }
-
 @media print {
   .corner-art {
     -webkit-print-color-adjust: exact !important;
