@@ -164,9 +164,32 @@ function onSearchInput() {
   searchTimer = setTimeout(() => { currentPage.value = 1; fetchList() }, 350)
 }
 
+const targetCache = ref<Record<number, number>>({})
+
 async function fetchList() {
   try {
     listData.value = await collector.tenants({ search: searchQ.value || undefined, period: mk, page: currentPage.value })
+
+    // جلب monthly_target الحقيقي لكل مستأجر جاء بـ 0
+    const zeroList = (listData.value?.tenants || []).filter(
+      t => !t.monthly_target && !targetCache.value[t.id]
+    )
+    if (zeroList.length) {
+      await Promise.allSettled(
+        zeroList.map(async t => {
+          try {
+            const d = await collector.showTenant(t.id, mk)
+            targetCache.value[t.id] = d.tenant_info.monthly_target ?? 0
+          } catch {}
+        })
+      )
+      if (listData.value?.tenants) {
+        listData.value.tenants = listData.value.tenants.map(t => ({
+          ...t,
+          monthly_target: t.monthly_target || targetCache.value[t.id] || 0,
+        }))
+      }
+    }
   } catch { showToast('تعذّر جلب قائمة المستأجرين') }
 }
 

@@ -312,6 +312,8 @@ function onSearchInput() {
   searchTimer = setTimeout(() => { currentPage.value = 1; fetchList() }, 350)
 }
 
+const targetCache = ref<Record<number, number>>({})
+
 async function fetchList() {
   try {
     listData.value = await supervisor.tenants({
@@ -320,12 +322,30 @@ async function fetchList() {
       period: mk,
       page: currentPage.value,
     })
-        console.log('كل بيانات القائمة:', listData.value);
-    console.log('قائمة المستأجرين فقط:', tenants.value);
+
+    // جلب monthly_target الحقيقي لكل مستأجر جاء بـ 0
+    const zeroList = (listData.value?.tenants || []).filter(
+      t => !t.monthly_target && !targetCache.value[t.id]
+    )
+    if (zeroList.length) {
+      await Promise.allSettled(
+        zeroList.map(async t => {
+          try {
+            const d = await supervisor.showTenant(t.id, mk)
+            targetCache.value[t.id] = d.tenant_info.monthly_target ?? 0
+          } catch {}
+        })
+      )
+      if (listData.value?.tenants) {
+        listData.value.tenants = listData.value.tenants.map(t => ({
+          ...t,
+          monthly_target: t.monthly_target || targetCache.value[t.id] || 0,
+        }))
+      }
+    }
 
   } catch (e: any) {
-    const msg = e?.data?.message || e?.message || 'تعذّر جلب قائمة المستأجرين'
-    showToast(msg)
+    showToast(e?.data?.message || e?.message || 'تعذّر جلب قائمة المستأجرين')
   }
 }
 
