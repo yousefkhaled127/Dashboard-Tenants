@@ -323,6 +323,58 @@ async function fetchList() {
       page: currentPage.value,
     })
 
+    // طباعة كل المستأجرين في الـ console
+    console.log('=== قائمة المستأجرين ===')
+    console.log('إجمالي الصفوف:', listData.value?.pagination?.total)
+    console.log('الصفحة الحالية:', currentPage.value, '/', listData.value?.pagination?.last_page)
+    console.table(
+      (listData.value?.tenants || []).map(t => ({
+        id: t.id,
+        الاسم: t.name,
+        رقم_المستأجر: t.tenant_number,
+        الجوال: t.phone,
+        الوحدة: t.property_unit,
+        المستهدف: t.monthly_target,
+        المحصل: t.paid_amount,
+        الحالة: t.status_label,
+        الاستحقاق: t.due_date,
+      }))
+    )
+
+    // جلب كل الصفحات وطباعتها
+    const lastPage = listData.value?.pagination?.last_page ?? 1
+    if (lastPage > 1) {
+      const allPages = await Promise.all(
+        Array.from({ length: lastPage - 1 }, (_, i) =>
+          supervisor.tenants({
+            search: searchQ.value || undefined,
+            collector_id: filterCollector.value || undefined,
+            period: mk,
+            page: i + 2,
+          })
+        )
+      )
+      const allTenants = [
+        ...(listData.value?.tenants || []),
+        ...allPages.flatMap(p => p.tenants || []),
+      ]
+      console.log('=== كل المستأجرين (جميع الصفحات) ===')
+      console.log('الإجمالي الكلي:', allTenants.length)
+      console.table(
+        allTenants.map(t => ({
+          id: t.id,
+          الاسم: t.name,
+          رقم_المستأجر: t.tenant_number,
+          الجوال: t.phone,
+          الوحدة: t.property_unit,
+          المستهدف: t.monthly_target,
+          المحصل: t.paid_amount,
+          الحالة: t.status_label,
+          الاستحقاق: t.due_date,
+        }))
+      )
+    }
+
     // جلب monthly_target الحقيقي لكل مستأجر جاء بـ 0
     const zeroList = (listData.value?.tenants || []).filter(
       t => !t.monthly_target && !targetCache.value[t.id]

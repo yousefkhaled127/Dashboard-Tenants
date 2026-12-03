@@ -420,7 +420,7 @@ async function parseFile() {
         else if (phoneDupInFile) error = 'رقم الجوال مكرر في الملف'
 
         return {
-          tenant_number:  String(r['رقم المستأجر'] || r['رقم'] || '').trim(),
+          tenant_number:  '',
           name,
           phone:          phoneVal,
           property_unit:  unitVal,
