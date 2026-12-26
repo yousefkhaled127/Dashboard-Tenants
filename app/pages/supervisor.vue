@@ -187,6 +187,7 @@ const navItems = computed(() => {
     { to: '/supervisor/reports',        label: 'التقارير الشهرية' },
     { to: '/supervisor/smslog',         label: 'سجل رسائل SMS' },
     { to: '/supervisor/settings',       label: 'كلمة المرور والبيانات' },
+    { to: '/supervisor/deletion-code',  label: 'كود الحذف' },
   ]
 })
 

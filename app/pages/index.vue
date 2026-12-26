@@ -1,3 +1,5 @@
+////  pages/index.vue
+
 <template>
   <div class="login-screen">
 
@@ -17,17 +19,9 @@
       <!-- Logo + Title -->
       <div class="login-head">
         <div class="logo-wrap">
-          <svg width="56" height="56" viewBox="0 0 100 100" fill="none">
-            <path d="M50 8 L84 30 V38 L50 17 L16 38 V30 Z" fill="#3A3733"/>
-            <path d="M12 42 L50 18 L88 42 V54 L50 30 L12 54 Z" fill="#E1712F"/>
-            <path d="M29 50 L46 40 V70 L29 78 Z" fill="none" stroke="#E1712F" stroke-width="6"/>
-            <path d="M71 50 L54 40 V70 L71 78 Z" fill="none" stroke="#E1712F" stroke-width="6"/>
-            <rect x="46" y="42" width="8" height="46" fill="#3A3733"/>
-            <rect x="44" y="30" width="6" height="6" fill="#3A3733"/>
-            <rect x="52" y="30" width="6" height="6" fill="#3A3733"/>
-          </svg>
+          <img style="width: 100px;" src="../assets/image/Modern Bilingual Real Estate Logo.png" alt="">
         </div>
-        <h1>نظام إدارة تحصيلات المستأجرين</h1>
+        <h1>نظام إدارة العقارات الشامل</h1>
         <p>مؤسسة سعود علي السقامي للعقارات</p>
       </div>
 
@@ -121,12 +115,25 @@ function toggleTheme() {
 }
 
 // ===== STATIC FALLBACK DATA =====
-// الأدوار ثابتة — لا نجلبها من API
 const STATIC_ROLES: Role[] = [
   { value: 'supervisor', label: 'مشرف' },
   { value: 'collector',  label: 'محصل' },
   { value: 'owner',      label: 'مالك' },
 ]
+
+const STATIC_USERS: Record<string, UserByType[]> = {
+  supervisor: [
+    { id: 1, value: 1, name: 'المشرف العام', username: 'admin', type: 'general_manager', type_label: 'مشرف عام', display_name: 'المشرف العام – مشرف عام' },
+    { id: 2, value: 2, name: 'مشرف العقارات', username: 'realestate_supervisor', type: 'real_estate_supervisor', type_label: 'مشرف عقارات', display_name: 'مشرف العقارات – مشرف عقارات' },
+    { id: 3, value: 3, name: 'مشرف التحصيل والمتابعة', username: 'collection_supervisor', type: 'collection_supervisor', type_label: 'مشرف تحصيل ومتابعة', display_name: 'مشرف التحصيل والمتابعة – مشرف تحصيل ومتابعة' },
+    { id: 4, value: 4, name: 'مشرف الصيانة', username: 'maint1', type: 'maintenance_supervisor', type_label: 'مشرف صيانة', display_name: 'مشرف الصيانة – مشرف صيانة' },
+  ],
+  collector: [
+    { id: 6, value: 6, name: 'المحصل الأول',  username: 'collector_1', type: 'collector', type_label: 'محصل', display_name: 'المحصل الأول' },
+    { id: 7, value: 7, name: 'المحصل الثاني', username: 'collector_2', type: 'collector', type_label: 'محصل', display_name: 'المحصل الثاني' },
+  ],
+  owner: [],
+}
 
 // ===== STATE =====
 const selectedRole   = ref('supervisor')
@@ -136,7 +143,7 @@ const password       = ref('')
 const error          = ref('')
 const loading        = ref(false)
 const loadingUsers   = ref(false)
-const usersList      = ref<UserByType[]>([])
+const usersList      = ref<UserByType[]>(STATIC_USERS['supervisor'])
 
 const availableRoles = ref<Role[]>(STATIC_ROLES)
 const filteredUsers  = computed(() => usersList.value)
@@ -159,7 +166,8 @@ onMounted(async () => {
 async function fetchUsers() {
   if (selectedRole.value === 'owner') { usersList.value = []; return }
   loadingUsers.value = true
-  usersList.value = []
+  // عرض static فوراً
+  usersList.value = STATIC_USERS[selectedRole.value] ?? []
   try {
     const users = await auth.usersByType(selectedRole.value)
     if (users.length) usersList.value = users
@@ -173,7 +181,7 @@ function selectRole(role: string) {
   nationalId.value     = ''
   password.value       = ''
   error.value          = ''
-  usersList.value      = []
+  usersList.value = STATIC_USERS[role] ?? []
   fetchUsers()
 }
 
@@ -181,20 +189,56 @@ function selectRole(role: string) {
 async function login() {
   error.value = ''
 
-  // Owner login — رقم الهوية + كلمة المرور مباشرة للـ API
+  // Owner login uses national_id
   if (selectedRole.value === 'owner') {
     if (!nationalId.value.trim()) { error.value = 'الرجاء إدخال رقم الهوية'; return }
     if (!password.value)           { error.value = 'الرجاء إدخال كلمة المرور'; return }
     loading.value = true
     try {
-      const data = await auth.loginOwner({
-        login: nationalId.value.trim(),
-        password: password.value,
-      })
-      const { token: tk, user: us } = useAuth()
-      tk.value = data.token
-      us.value = data.user
-      if (import.meta.client) localStorage.setItem('tahsilat-user', JSON.stringify(data.user))
+      const nid = nationalId.value.trim()
+
+      // جلب كل الملاك لإيجاد الـ user_id المطابق لرقم الهوية
+      const ownerUsers = await auth.usersByType('owner').catch(() => [])
+
+      // تسجيل بيانات الملاك في console لتشخيص المشكلة
+      if (import.meta.client) {
+        console.group('🔍 Owner Login Debug')
+        console.log('رقم الهوية المُدخل:', nid)
+        console.log('الملاك من الـ API:', JSON.stringify(ownerUsers))
+        console.groupEnd()
+      }
+
+      // بحث بكل الحقول الممكنة
+      const matched = ownerUsers.find(u =>
+        String(u.national_id   || '').trim() === nid ||
+        String(u.username      || '').trim() === nid ||
+        String(u.username      || '').trim() === `owner_${nid}` ||
+        String(u.id            || '')         === nid
+      )
+
+      if (!matched) {
+        // آخر محاولة: login بالـ username = رقم الهوية مباشرة
+        try {
+          const directData = await auth.loginOwner({ national_id: nid, password: password.value })
+          const { token: tk, user: us } = useAuth()
+          tk.value = directData.token
+          us.value = directData.user
+          if (import.meta.client) localStorage.setItem('tahsilat-user', JSON.stringify(directData.user))
+          navigateTo('/owner')
+          return
+        } catch {
+          error.value = 'رقم الهوية غير مسجل لدى المؤسسة'
+          loading.value = false
+          return
+        }
+      }
+
+      // login بالـ user_id
+      const loginData = await auth.login({ user_id: matched.id, password: password.value, type: 'owner' })
+      const { token: tokenCookie, user: userState } = useAuth()
+      tokenCookie.value = loginData.token
+      userState.value   = loginData.user
+      if (import.meta.client) localStorage.setItem('tahsilat-user', JSON.stringify(loginData.user))
       navigateTo('/owner')
     } catch (e: any) {
       error.value = extractError(e)
@@ -212,14 +256,13 @@ async function login() {
   try {
     const user = await doLogin(selectedUserId.value, password.value, selectedRole.value)
     const t = user.type
+    console.log(user)
     if (t === 'owner') {
       navigateTo('/owner')
     } else if (t === 'collector') {
       navigateTo('/collector')
-    } else if (t === 'maintenance_supervisor') {
-      navigateTo('/supervisor/listings')
     } else {
-      // all other supervisor subtypes → /supervisor
+      // all supervisor subtypes → /supervisor
       navigateTo('/supervisor')
     }
   } catch (e: any) {

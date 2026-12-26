@@ -1,3 +1,6 @@
+//// supervisor/tenants.vue
+
+
 <template>
   <div>
     <!-- Tenant Detail View -->
@@ -131,7 +134,10 @@
           <h2>المستأجرون</h2>
           <p>{{ monthLabel(mk) }} · {{ listData?.pagination.total || 0 }} مستأجر</p>
         </div>
-        <button class="btn btn-dark btn-sm" @click="showAdd = true">+ إضافة مستأجر</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-danger btn-sm" @click="openBulkDelete">🗑 حذف الكل</button>
+          <button class="btn btn-dark btn-sm" @click="showAdd = true">+ إضافة مستأجر</button>
+        </div>
       </div>
 
       <div class="search-bar">
@@ -236,6 +242,50 @@
         </div>
       </div>
     </div>
+    <!-- Bulk Delete Modal -->
+    <div v-if="showBulkDelete" class="modal-overlay" @mousedown.self="showBulkDelete = false">
+      <div class="modal">
+        <div class="modal-head">
+          <h3>حذف جميع المستأجرين</h3>
+          <button class="modal-close" @click="showBulkDelete = false">×</button>
+        </div>
+
+        <!-- مشرف عام: بدون كود -->
+        <template v-if="isGeneralManager">
+          <p style="line-height:1.8;margin-bottom:14px;">
+            سيتم حذف <b style="color:var(--danger);">جميع المستأجرين ({{ listData?.pagination.total || 0 }})</b> نهائياً. لا يمكن التراجع عن هذا الإجراء.
+          </p>
+          <div class="field">
+            <label>للتأكيد اكتب: <b>حذف الكل</b></label>
+            <input v-model="bulkConfirmText" placeholder="حذف الكل" autocomplete="off" />
+          </div>
+        </template>
+
+        <!-- مشرف عادي: مع كود الحذف -->
+        <template v-else>
+          <p style="line-height:1.8;margin-bottom:14px;">
+            لحذف جميع المستأجرين يجب إدخال <b>كود الحذف</b> الخاص بك المعتمد من المشرف العام.
+          </p>
+          <div class="field">
+            <label>كود الحذف <span style="color:var(--danger);">*</span></label>
+            <input v-model="bulkDeletionCode" placeholder="أدخل كود الحذف..." autocomplete="off" />
+          </div>
+        </template>
+
+        <div class="modal-actions">
+          <button class="btn btn-ghost" @click="showBulkDelete = false">إلغاء</button>
+          <button
+            class="btn btn-primary"
+            style="background:var(--danger);"
+            :disabled="bulkDeleting"
+            @click="confirmBulkDelete"
+          >
+            {{ bulkDeleting ? 'جارٍ الحذف...' : 'تأكيد حذف الكل' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
   </div>
 </template>
 
@@ -247,6 +297,13 @@ const { manager: supervisor, auth } = useApi()
 const { monthKey, monthLabel, fmtMoney, todayISO } = useFormat()
 
 const showToast = inject<(m: string) => void>('showToast', () => {})
+const supervisorSession = inject<any>('supervisorSession')
+
+// نوع المشرف
+const isGeneralManager = computed(() => {
+  const role = supervisorSession?.value?.role || ''
+  return role === 'general_manager'
+})
 
 const mk = monthKey()
 const detailId = ref<number | null>(null)
@@ -605,6 +662,83 @@ async function saveTenant() {
     saving.value = false
   }
 }
+// ── Bulk Delete ──
+const showBulkDelete    = ref(false)
+const bulkDeleting      = ref(false)
+const bulkDeletionCode  = ref('')
+const bulkConfirmText   = ref('')
+
+// حالة كود الحذف للمشرف العادي: 'unknown' | 'not_configured' | 'inactive' | 'ready'
+const myDeletionCodeStatus = ref<'unknown' | 'not_configured' | 'inactive' | 'ready'>('unknown')
+
+async function openBulkDelete() {
+  bulkDeletionCode.value     = ''
+  bulkConfirmText.value      = ''
+  myDeletionCodeStatus.value = isGeneralManager.value ? 'ready' : 'ready'
+  showBulkDelete.value       = true
+}
+
+async function confirmBulkDelete() {
+  // ── تحقق المشرف العام ──
+  if (isGeneralManager.value) {
+    if (bulkConfirmText.value.trim() !== 'حذف الكل') {
+      showToast('اكتب «حذف الكل» للتأكيد')
+      return
+    }
+  } else {
+    // ── تحقق المشرف العادي ──
+    if (!bulkDeletionCode.value.trim()) {
+      showToast('الرجاء إدخال كود الحذف')
+      return
+    }
+  }
+
+  bulkDeleting.value = true
+  try {
+    // ── جلب كل IDs المستأجرين ──
+    let allIds: number[] = []
+    let page = 1
+    while (true) {
+      const res = await supervisor.tenants({
+        search: searchQ.value || undefined,
+        collector_id: filterCollector.value || undefined,
+        period: mk,
+        page,
+      })
+      allIds.push(...(res.tenants || []).map((t: any) => t.id))
+      if (page >= (res.pagination?.last_page ?? 1)) break
+      page++
+    }
+
+    if (!allIds.length) {
+      showToast('لا يوجد مستأجرون للحذف')
+      showBulkDelete.value = false
+      return
+    }
+
+    // ── الحذف عبر bulk endpoint ──
+    // المشرف العام: بدون كود | المشرف العادي: مع كوده
+    const body: { tenant_ids: number[]; deletion_code?: string } = { tenant_ids: allIds }
+    if (!isGeneralManager.value) {
+      body.deletion_code = bulkDeletionCode.value.trim()
+    }
+
+    const res = await supervisor.bulkDeleteTenants(body)
+    const deleted = res.deleted_count ?? allIds.length
+
+    showToast(`تم حذف ${deleted} مستأجر بنجاح`)
+    showBulkDelete.value   = false
+    bulkDeletionCode.value = ''
+    bulkConfirmText.value  = ''
+    currentPage.value = 1
+    await fetchList()
+  } catch (e: any) {
+    const msg = e?.data?.message || e?.message || 'تعذّر حذف المستأجرين'
+    showToast(msg)
+  } finally {
+    bulkDeleting.value = false
+  }
+}
 </script>
 
 <style scoped>
@@ -658,6 +792,7 @@ textarea:focus { border-color:#E1712F; background:#fff; }
 .modal-head h3 { margin:0; font-size:17px; font-weight:800; }
 .modal-close { background:#F3EFE8; border:none; width:30px; height:30px; border-radius:50%; font-size:16px; color:#8A8479; cursor:pointer; }
 .modal-actions { display:flex; gap:10px; margin-top:18px; justify-content:flex-end; }
+.warn-box { background:var(--danger-tint,#fdecea); color:var(--danger,#b3452f); border-radius:10px; padding:10px 14px; font-size:13px; font-weight:700; margin-bottom:14px; line-height:1.6; }
 .badge { display:inline-block; padding:3px 10px; border-radius:20px; font-size:11.5px; font-weight:800; }
 .badge-pending { background:#FBEEDA; color:#B8791E; }
 .badge-approved { background:#E4F1E7; color:#3F7D52; }

@@ -1,3 +1,4 @@
+///// useAppState.ts
 // ============================================================
 // useAppState — البيانات المركزية محفوظة في localStorage
 // لتغيير إلى API حقيقي: عدّل loadState / saveState فقط
@@ -83,13 +84,19 @@ export interface AppState {
   smsLog:      SmsLog[]
 }
 
-// ==================== DEFAULT DATA ====================
+// ==================== DEFAULT STATE ====================
 const DEFAULT: AppState = {
-  supervisors: [],
-  collectors:  [],
-  owners:      [],
-  tenants: [], payments: [], notices: [], properties: [],
-  maintenance: [], maintenanceRequests: [], orgRatings: [], smsLog: [],
+  supervisors:         [],
+  collectors:          [],
+  owners:              [],
+  tenants:             [],
+  payments:            [],
+  notices:             [],
+  properties:          [],
+  maintenance:         [],
+  maintenanceRequests: [],
+  orgRatings:          [],
+  smsLog:              [],
 }
 
 // ==================== SINGLETON STATE ====================
@@ -163,6 +170,7 @@ export function useAppState() {
   const collectorName  = (id: string) => state.value.collectors.find(c => c.id === id)?.name  ?? '—'
   const ownerName      = (id: string) => state.value.owners.find(o => o.id === id)?.name       ?? '—'
   const tenantName     = (id: string) => state.value.tenants.find(t => t.id === id)?.name      ?? '—'
+  const supervisorName = (id: string) => state.value.supervisors.find(s => s.id === id)?.name  ?? '—'
   const getTenant      = (id: string) => state.value.tenants.find(t => t.id === id) ?? null
 
   // ---------- payment helpers ----------
@@ -219,6 +227,12 @@ export function useAppState() {
       .sort((a, b) => b.sentAt.localeCompare(a.sentAt))
 
   // ---------- org rating ----------
+  const orgRatingAvg = computed(() => {
+    const list = state.value.orgRatings
+    if (!list.length) return 0
+    return list.reduce((s, r) => s + r.stars, 0) / list.length
+  })
+
   const starsDisplay = (n: number) => '★'.repeat(Math.round(n)) + '☆'.repeat(5 - Math.round(n))
 
   // ---------- SMS ----------
@@ -233,17 +247,20 @@ export function useAppState() {
   const paymentTypeLabel = (t: string) =>
     ({ cash: 'كاش بالمكتب', platform: 'سداد بالمنصة', transfer: 'تحويل بنكي' } as any)[t] ?? t
 
+  const maintReportNum = (sentAt: string) =>
+    'MR-' + sentAt.replace(/[^0-9]/g, '').slice(0, 12)
+
   return {
     state, load, save, uid,
     monthKey, monthLabel, fmtDate, fmtMoney, todayISO, lastNMonths,
-    collectorName, ownerName, tenantName, getTenant,
+    collectorName, ownerName, tenantName, supervisorName, getTenant,
     approvedPayments, pendingPayments,
     collectedForMonth, collectedForTenantMonth, targetForCollector,
     myTenants, ownerTenants, collectorAlerts,
     pendingNoticeRequests, pendingNoticeDeliveries, pendingMaintReqCount,
     ownerMaintenance, acceptedMaintenance,
-    starsDisplay,
-    addSms, paymentTypeLabel,
+    orgRatingAvg, starsDisplay,
+    addSms, paymentTypeLabel, maintReportNum,
   }
 }
 
@@ -263,7 +280,6 @@ export interface Vacancy {
   tenantName: string; tenantPhone: string
   history: VacancyHistory[]; handover: VacancyHandover | null
   createdAt: string; createdBy: string; updatedAt: string
-  listingId?: string | null   // ربط بـ Listing في تقارير الوحدات
 }
 
 // ---------- Contracts ----------
@@ -308,28 +324,6 @@ export interface Listing {
   // close data
   closedAt?: string; closedBy?: string; closeReason?: string; closeNote?: string
   closeParty?: any
-  // ── report / analytics fields ──
-  views?: number
-  inquiries?: { total: number; related: number; calls: number }
-  visitsComplete?: number
-  assignees?: string[]           // actor keys مثل 'supervisor:12'
-  operators?: number             // عدد المشغّلين
-  lastRead?: string              // ISO date
-  marketingRequests?: MarketingRequest[]
-}
-
-export interface MarketingRequest {
-  id: string
-  listingId: string
-  type: 'photo' | 'video' | 'campaign' | 'other'
-  typeLabel: string
-  note?: string
-  status: 'pending' | 'approved' | 'rejected'
-  requestedBy: string
-  requestedAt: string
-  decidedBy?: string
-  decidedAt?: string
-  rejectReason?: string
 }
 
 // ---------- Featured ----------
@@ -361,7 +355,6 @@ export interface ExtendedAppState {
   listingSeq: number
   extSeq: number
   smsSettings: SmsSettings
-  mrSeq: number   // marketing request sequence
 }
 
 // ==================== DEFAULT LISTING PLATFORMS ====================
@@ -379,7 +372,7 @@ export const LS_DEFAULT_PLATFORMS: ListingPlatform[] = [
 const extState = ref<ExtendedAppState>({
   vacancies: [], contracts: [], properties: [],
   listings: [], featured: [], listingPlatforms: JSON.parse(JSON.stringify(LS_DEFAULT_PLATFORMS)),
-  listingSeq: 0, extSeq: 0, mrSeq: 0,
+  listingSeq: 0, extSeq: 0,
   smsSettings: { enabled: false, webhookUrl: '' },
 })
 
@@ -401,7 +394,6 @@ export function useExtState() {
                                       extState.value.listingPlatforms  = parsed.listingPlatforms
         if (parsed.listingSeq != null) extState.value.listingSeq       = parsed.listingSeq
         if (parsed.extSeq != null)     extState.value.extSeq           = parsed.extSeq
-        if (parsed.mrSeq != null)      extState.value.mrSeq            = parsed.mrSeq
         if (parsed.smsSettings)       extState.value.smsSettings       = parsed.smsSettings
       }
     } catch { /* silent */ }
@@ -459,11 +451,6 @@ export function useExtState() {
     return 'EX-' + String(extState.value.extSeq).padStart(4, '0')
   }
 
-  const mrNextId = () => {
-    extState.value.mrSeq = (Number(extState.value.mrSeq) || 0) + 1
-    return 'MR-' + String(extState.value.mrSeq).padStart(4, '0')
-  }
-
   const lsOwnerName = (l: Listing) => {
     if (l.ownerId) {
       const o = (useState<any>('tahsilat-owners')?.value || []).find((x: any) => x.id === l.ownerId)
@@ -498,7 +485,7 @@ export function useExtState() {
     extState, load, save, uid,
     vacanciesSorted, vacantCount, vacPropName,
     getListing, lsOffice, exAll, ftLive, ftByListing,
-    lsMyOpenCount, exPendingCount, ftMyOpenCount, lsNextCode, exNextCode, mrNextId, lsOwnerName,
+    lsMyOpenCount, exPendingCount, ftMyOpenCount, lsNextCode, exNextCode, lsOwnerName,
     getProperty, propertyContracts, currentContracts, contractState,
     contractsNeedingRenewal, expiringContractsCount,
   }

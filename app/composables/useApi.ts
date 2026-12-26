@@ -1,3 +1,4 @@
+/// useapi.ts 
 // ============================================================
 // useApi — API client موحّد لكل الـ endpoints (v2)
 // يعتمد على token في cookie + base URL من runtimeConfig
@@ -497,8 +498,34 @@ export function useApi() {
       req<TenantDetail>('/general-manager/tenants', { method: 'POST', body }),
     updateTenant: (id: number, body: Record<string, any>) =>
       req<TenantInfo>(`/general-manager/tenants/${id}`, { method: 'PUT', body }),
-    deleteTenant: (id: number) =>
-      req(`/general-manager/tenants/${id}`, { method: 'DELETE' }),
+    getDeletionCode: (supervisorId: number) =>
+      req<{ supervisor: any; is_configured: boolean; is_active: boolean; code: string | null; updated_at: string }>(
+        `/general-manager/supervisors/${supervisorId}/deletion-code`
+      ),
+    setDeletionCode: (supervisorId: number, body: { code?: string; generate?: boolean; is_active?: boolean }) =>
+      req<{ supervisor: any; is_configured: boolean; is_active: boolean; code: string | null; updated_at: string }>(
+        `/general-manager/supervisors/${supervisorId}/deletion-code`,
+        { method: 'POST', body }
+      ),
+    deleteDeletionCode: (supervisorId: number) =>
+      req(`/general-manager/supervisors/${supervisorId}/deletion-code`, { method: 'DELETE' }),
+    deleteTenant: (id: number, body?: { deletion_code?: string }) => {
+      const headers: Record<string, string> = {}
+      if (body?.deletion_code) {
+        headers['X-Deletion-Code'] = body.deletion_code
+      }
+      return req(`/general-manager/tenants/${id}`, {
+        method: 'DELETE',
+        headers,
+        // أرسل الكود في الـ body أيضاً لأن بعض السيرفرات تتجاهل headers في DELETE
+        body: body?.deletion_code ? { deletion_code: body.deletion_code } : undefined,
+      })
+    },
+    bulkDeleteTenants: (body: { tenant_ids: number[]; deletion_code?: string }) =>
+      req<{ deleted_count: number; deleted_ids: number[] }>(
+        '/general-manager/tenants/bulk-delete',
+        { method: 'POST', body }
+      ),
     addPromise: (id: number, body: { promise_date: string; note: string }) =>
       req<PromiseItem>(`/general-manager/tenants/${id}/promises`, { method: 'POST', body }),
     deletePromise: (tenantId: number, promiseId: number) =>
