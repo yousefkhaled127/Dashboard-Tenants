@@ -19,7 +19,7 @@
       <!-- Logo + Title -->
       <div class="login-head">
         <div class="logo-wrap">
-          <img style="width: 100px;" src="../assets/image/Modern Bilingual Real Estate Logo.png" alt="">
+          <img style="width: 100px;" :src="logoImg" alt="شعار مؤسسة سعود علي السقامي">
         </div>
         <h1>نظام إدارة العقارات الشامل</h1>
         <p>مؤسسة سعود علي السقامي للعقارات</p>
@@ -91,6 +91,7 @@
 </template>
 
 <script setup lang="ts">
+import logoImg from '~/assets/image/Modern Bilingual Real Estate Logo.png'
 import { useApi, type Role, type UserByType } from '~/composables/useApi'
 import { useAuth } from '~/composables/useAuth'
 

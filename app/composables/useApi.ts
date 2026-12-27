@@ -1238,3 +1238,204 @@ export function useFeaturedApi() {
 
   return { supervisor, collector }
 }
+
+// ============================================================
+// ==================== VOUCHERS TYPES ====================
+// ============================================================
+export interface VoucherParty {
+  type: 'tenant' | 'owner' | 'employee' | 'other'
+  type_label: string
+  tenant_id?: number | null
+  owner_id?: number | null
+  employee_id?: number | null
+  name: string
+  national_id?: string | null
+  phone?: string | null
+}
+
+export interface VoucherItem {
+  id: number
+  voucher_number: string
+  kind: 'receipt' | 'payment'
+  kind_label: string
+  kind_short_label: string
+  voucher_date: string
+  voucher_date_formatted: string
+  hijri_date: string
+  amount: number
+  amount_formatted: string
+  amount_in_words: string
+  party: VoucherParty
+  category: string
+  property_unit: string
+  purpose: string
+  payment_method: string
+  payment_method_label: string
+  reference_number?: string | null
+  bank_name?: string | null
+  cheque_date?: string | null
+  notes?: string | null
+  remaining_amount?: number | null
+  status: 'issued' | 'void'
+  status_label: string
+  is_void: boolean
+  void_reason?: string | null
+  void_by_name?: string | null
+  void_at?: string | null
+  created_by: { id: number; name: string }
+  can_void: boolean
+}
+
+export interface VoucherKPIs {
+  period: string
+  period_formatted: string
+  receipts_total: number
+  payments_total: number
+  net_total: number
+  issued_count_this_month: number
+}
+
+export interface VoucherTabsCounts {
+  all: number
+  receipt: number
+  payment: number
+  void: number
+}
+
+export interface VoucherSettings {
+  organization_name: string
+  has_stamp: boolean
+  stamp_url: string | null
+  show_stamp: boolean
+  has_signature: boolean
+  signature_url: string | null
+  commercial_register: string
+  tax_number: string
+  address: string
+  phone: string
+  footer_text: string
+  can_edit: boolean
+}
+
+export interface VoucherOptions {
+  kinds: { value: string; label: string; short_label: string; english_label: string; prefix: string; categories: string[] }[]
+  payment_methods: { value: string; label: string }[]
+  party_types: { value: string; label: string }[]
+  tenants: { id: number; tenant_number: string; name: string; phone: string; national_id: string; property_unit: string; remaining_amount: number }[]
+  owners: { id: number; name: string; phone: string; national_id: string | null }[]
+  employees: { id: number; name: string; phone: string; national_id: string | null; type: string; type_label: string }[]
+  approved_payments: any[]
+}
+
+export interface VoucherListResponse {
+  vouchers: VoucherItem[]
+  pagination: { total: number; per_page: number; current_page: number; last_page: number }
+  kpis: VoucherKPIs
+  tabs_counts: VoucherTabsCounts
+  settings: Pick<VoucherSettings, 'organization_name' | 'has_stamp' | 'show_stamp' | 'commercial_register' | 'can_edit'>
+}
+
+export interface VoucherCreateBody {
+  kind: 'receipt' | 'payment'
+  voucher_date: string
+  amount: number
+  party_type: 'tenant' | 'owner' | 'employee' | 'other'
+  party_name: string
+  tenant_id?: number | null
+  owner_id?: number | null
+  employee_id?: number | null
+  category: string
+  property_unit?: string
+  purpose: string
+  payment_method: string
+  reference_number?: string
+  bank_name?: string
+  cheque_date?: string
+  notes?: string
+  remaining_amount?: number | null
+  payment_id?: number | null
+}
+
+// ============================================================
+// ==================== VOUCHERS API ====================
+// ============================================================
+export function useVouchersApi() {
+  const config = useRuntimeConfig()
+  const base   = config.public.apiBase
+  const token  = useCookie<string>('tahsilat-token')
+
+  async function req<T = any>(url: string, opts: Record<string, any> = {}): Promise<T> {
+    const res = await $fetch<{ success: boolean; message: string; data: T }>(base + url, {
+      ...opts,
+      headers: {
+        Accept: 'application/json',
+        'ngrok-skip-browser-warning': 'true',
+        ...(token.value ? { Authorization: `Bearer ${token.value}` } : {}),
+        ...opts.headers,
+      },
+    })
+    return res.data
+  }
+
+  // يحدد الـ prefix حسب نوع المشرف — general_manager أو general_director
+  function prefix(role?: string) {
+    return role === 'general_director' ? 'general-director' : 'general-manager'
+  }
+
+  function makeVouchersApi(role?: string) {
+    const p = prefix(role)
+    return {
+      // خيارات (المستأجرين، الملاك، الموظفين، أنواع، طرق)
+      options: () =>
+        req<VoucherOptions>(`/${p}/vouchers/options`),
+
+      // القائمة مع KPIs
+      list: (params: {
+        tab?: string; month?: string; month_only?: 0 | 1; search?: string; per_page?: number; page?: number
+      } = {}) => {
+        const q = new URLSearchParams()
+        if (params.tab)        q.set('tab',        params.tab)
+        if (params.month)      q.set('month',      params.month)
+        if (params.month_only != null) q.set('month_only', String(params.month_only))
+        if (params.search)     q.set('search',     params.search)
+        if (params.per_page)   q.set('per_page',   String(params.per_page))
+        if (params.page)       q.set('page',       String(params.page))
+        return req<VoucherListResponse>(`/${p}/vouchers?${q}`)
+      },
+
+      // تفاصيل سند
+      show: (id: number) =>
+        req<{ voucher: VoucherItem; printable_data: any }>(`/${p}/vouchers/${id}`),
+
+      // إصدار سند جديد
+      create: (body: VoucherCreateBody) =>
+        req<{ voucher: VoucherItem }>(`/${p}/vouchers`, { method: 'POST', body }),
+
+      // طباعة / تصدير PDF
+      pdf: (id: number) =>
+        req<{ voucher_number: string; filename: string; html: string }>(`/${p}/vouchers/${id}/pdf?format=json`),
+
+      // إلغاء السند
+      void: (id: number, body: { void_reason: string }) =>
+        req<VoucherItem>(`/${p}/vouchers/${id}/void`, { method: 'POST', body }),
+
+      // إعدادات الختم والبيانات
+      getSettings: () =>
+        req<VoucherSettings>(`/${p}/vouchers/settings`),
+
+      // حفظ إعدادات الختم (form-data)
+      saveSettings: (formData: FormData) =>
+        req<VoucherSettings>(`/${p}/vouchers/settings`, { method: 'POST', body: formData }),
+
+      // إزالة الختم
+      deleteStamp: () =>
+        req<{ has_stamp: boolean; stamp_url: null }>(`/${p}/vouchers/settings/stamp`, { method: 'DELETE' }),
+
+      // إزالة التوقيع
+      deleteSignature: () =>
+        req<{ has_signature: boolean; signature_url: null }>(`/${p}/vouchers/settings/signature`, { method: 'DELETE' }),
+    }
+  }
+
+  return { makeVouchersApi }
+}
