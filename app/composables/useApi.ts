@@ -809,6 +809,243 @@ export function useApi() {
 }
 
 // ============================================================
+// ==================== HR API ==================================
+// ============================================================
+export function useHrApi() {
+  const config = useRuntimeConfig()
+  const base   = config.public.apiBase
+  const token  = useCookie<string>('tahsilat-token', { maxAge: 60 * 60 * 24 * 7, sameSite: 'lax' })
+
+  async function req<T = any>(url: string, opts: Record<string, any> = {}): Promise<T> {
+    const res = await $fetch<{ success: boolean; message: string; data: T }>(base + url, {
+      ...opts,
+      headers: {
+        Accept: 'application/json',
+        'ngrok-skip-browser-warning': 'true',
+        ...(token.value ? { Authorization: `Bearer ${token.value}` } : {}),
+        ...opts.headers,
+      },
+    })
+    return res.data
+  }
+
+  // ── role prefix helper ──
+  function pfx(role: string) {
+    return role === 'general_director' ? 'general-director' : 'general-manager'
+  }
+
+  function makeHrApi(role = 'general_manager') {
+    const p = pfx(role)
+    return {
+      // 1. Dashboard
+      dashboard: (month?: string) =>
+        req<HrDashboardData>(`/${p}/hr/dashboard${month ? `?month=${month}` : ''}`),
+
+      // 2. Employees
+      employeeOptions: () =>
+        req<HrEmployeeOptions>(`/${p}/hr/employees/options`),
+      employees: (params: { department?: string; search?: string; month?: string; include_archived?: number } = {}) => {
+        const q = new URLSearchParams()
+        if (params.department)       q.set('department', params.department)
+        if (params.search)           q.set('search', params.search)
+        if (params.month)            q.set('month', params.month)
+        if (params.include_archived !== undefined) q.set('include_archived', String(params.include_archived))
+        return req<{ employees: HrEmployee[]; departments: HrDepartment[] }>(`/${p}/hr/employees?${q}`)
+      },
+      createEmployee: (body: Record<string, any>) =>
+        req<HrEmployee>(`/${p}/hr/employees`, { method: 'POST', body }),
+      showEmployee: (id: number) =>
+        req<HrEmployeeDetail>(`/${p}/hr/employees/${id}`),
+      updateEmployee: (id: number, body: FormData | Record<string, any>) => {
+        if (body instanceof FormData)
+          return req<HrEmployee>(`/${p}/hr/employees/${id}`, { method: 'POST', body })
+        return req<HrEmployee>(`/${p}/hr/employees/${id}`, { method: 'PUT', body })
+      },
+      toggleArchive: (id: number) =>
+        req<HrEmployee>(`/${p}/hr/employees/${id}/toggle-archive`, { method: 'PATCH' }),
+
+      // leaves for employee
+      employeeLeaves: (empId: number) =>
+        req<{ leaves: HrLeave[] }>(`/${p}/hr/employees/${empId}/leaves`),
+      createEmployeeLeave: (empId: number, body: Record<string, any>) =>
+        req<HrLeave>(`/${p}/hr/employees/${empId}/leaves`, { method: 'POST', body }),
+      deleteEmployeeLeave: (empId: number, leaveId: number) =>
+        req(`/${p}/hr/employees/${empId}/leaves/${leaveId}`, { method: 'DELETE' }),
+
+      // permissions for employee
+      employeePerms: (empId: number) =>
+        req<{ permissions: HrPerm[] }>(`/${p}/hr/employees/${empId}/permissions`),
+      createEmployeePerm: (empId: number, body: Record<string, any>) =>
+        req<HrPerm>(`/${p}/hr/employees/${empId}/permissions`, { method: 'POST', body }),
+      deleteEmployeePerm: (empId: number, permId: number) =>
+        req(`/${p}/hr/employees/${empId}/permissions/${permId}`, { method: 'DELETE' }),
+
+      // evaluations for employee
+      employeeEvals: (empId: number) =>
+        req<{ evaluations: HrEval[] }>(`/${p}/hr/employees/${empId}/evaluations`),
+      createEmployeeEval: (empId: number, body: Record<string, any>) =>
+        req<HrEval>(`/${p}/hr/employees/${empId}/evaluations`, { method: 'POST', body }),
+      deleteEmployeeEval: (empId: number, evalId: number) =>
+        req(`/${p}/hr/employees/${empId}/evaluations/${evalId}`, { method: 'DELETE' }),
+
+      // 3. Requests
+      requests: (params: { status?: string; kind?: string } = {}) => {
+        const q = new URLSearchParams()
+        if (params.status) q.set('status', params.status)
+        if (params.kind)   q.set('kind', params.kind)
+        return req<{ requests: (HrLeave | HrPerm)[] }>(`/${p}/hr/requests?${q}`)
+      },
+      approveLeave: (id: number, body: { decision_note?: string } = {}) =>
+        req<HrLeave>(`/${p}/hr/requests/leaves/${id}/approve`, { method: 'POST', body }),
+      rejectLeave: (id: number, body: { decision_note: string }) =>
+        req<HrLeave>(`/${p}/hr/requests/leaves/${id}/reject`, { method: 'POST', body }),
+      approvePerm: (id: number, body: { decision_note?: string } = {}) =>
+        req<HrPerm>(`/${p}/hr/requests/permissions/${id}/approve`, { method: 'POST', body }),
+      rejectPerm: (id: number, body: { decision_note: string }) =>
+        req<HrPerm>(`/${p}/hr/requests/permissions/${id}/reject`, { method: 'POST', body }),
+
+      // 4. Evaluations tab
+      evaluations: (month?: string) =>
+        req<HrEvalsTab>(`/${p}/hr/evaluations${month ? `?month=${month}` : ''}`),
+      updateEval: (id: number, body: Record<string, any>) =>
+        req<HrEval>(`/${p}/hr/evaluations/${id}`, { method: 'PUT', body }),
+      replyObjection: (id: number, body: { decision: 'accepted' | 'rejected'; reply: string; scores?: Record<string, number> }) =>
+        req<HrEval>(`/${p}/hr/evaluations/${id}/reply-objection`, { method: 'POST', body }),
+
+      // 5. Settings & Departments
+      settings: () =>
+        req<HrSettings>(`/${p}/hr/settings`),
+      updateSettings: (body: { perm_monthly_hours: number; weekend?: number[] }) =>
+        req<HrSettings>(`/${p}/hr/settings`, { method: 'PUT', body }),
+      createDept: (body: { name: string }) =>
+        req<HrDepartment>(`/${p}/hr/departments`, { method: 'POST', body }),
+      deleteDept: (id: number) =>
+        req(`/${p}/hr/departments/${id}`, { method: 'DELETE' }),
+    }
+  }
+
+  // My HR (employee self-service)
+  const myHr = {
+    page: (month?: string) =>
+      req<MyHrPage>(`/my-hr${month ? `?month=${month}` : ''}`),
+    leaves: () =>
+      req<{ leaves: HrLeave[] }>('/my-hr/leaves'),
+    createLeave: (body: Record<string, any>) =>
+      req<HrLeave>('/my-hr/leaves', { method: 'POST', body }),
+    cancelLeave: (id: number) =>
+      req('/my-hr/leaves/' + id + '/cancel', { method: 'POST' }),
+    permissions: () =>
+      req<{ permissions: HrPerm[] }>('/my-hr/permissions'),
+    createPerm: (body: Record<string, any>) =>
+      req<HrPerm>('/my-hr/permissions', { method: 'POST', body }),
+    cancelPerm: (id: number) =>
+      req('/my-hr/permissions/' + id + '/cancel', { method: 'POST' }),
+    evaluations: () =>
+      req<{ evaluations: HrEval[] }>('/my-hr/evaluations'),
+    submitObjection: (evalId: number, body: { text: string }) =>
+      req('/my-hr/evaluations/' + evalId + '/objection', { method: 'POST', body }),
+    contract: () =>
+      req<any>('/my-hr/contract'),
+    readNotif: (id: number) =>
+      req('/my-hr/notifications/' + id + '/read', { method: 'POST' }),
+    readAllNotifs: () =>
+      req('/my-hr/notifications/read-all', { method: 'POST' }),
+  }
+
+  return { makeHrApi, myHr }
+}
+
+// ── HR Types ──────────────────────────────────────────────
+export interface HrDepartment {
+  id: number; slug?: string; name: string
+  employees_count: number; on_leave_today_count: number
+}
+export interface HrLeave {
+  id: number; employee_id: number; employee_name: string
+  type: string; type_label: string
+  from_date: string; to_date: string
+  from_date_formatted: string; to_date_formatted: string
+  days: number; reason?: string; status: string; status_label: string
+  decision_note?: string; decided_by_name?: string
+  created_at: string; created_at_formatted: string
+  kind?: 'leave'
+}
+export interface HrPerm {
+  id: number; employee_id: number; employee_name: string
+  type: string; type_label: string
+  permission_date: string; permission_date_formatted: string
+  from_time: string; to_time: string; duration_text: string; minutes?: number
+  reason?: string; status: string; status_label: string
+  decision_note?: string; created_at: string; created_at_formatted: string
+  kind?: 'permission'
+}
+export interface HrEval {
+  id: number; employee_id: number; employee_name: string
+  month: string; month_label: string
+  scores: Record<string, number>; notes?: string
+  percentage: number; grade?: string
+  created_by_name?: string; created_at: string
+  objection?: { text: string; status: 'open' | 'accepted' | 'rejected'; reply?: string; replied_at?: string } | null
+}
+export interface HrEmployee {
+  id: number; user_id?: number | null; has_app_account: boolean
+  name: string; job_title?: string; department?: HrDepartment | null
+  department_name?: string; role_label?: string
+  national_id?: string; phone?: string; nationality?: string
+  hire_date?: string; hire_date_formatted?: string; service_text?: string
+  status: string; status_label: string
+  leave_balance?: number; annual_leave_days?: number; opening_leave_balance?: number
+  last_evaluation?: { percentage: number; month_label: string } | null
+  is_archived?: boolean
+}
+export interface HrEmployeeDetail {
+  employee: HrEmployee
+  contract?: Record<string, any> | null
+  leave_balance?: { balance: number; accrued: number; used: number; opening: number; entitlement: number }
+  leaves?: HrLeave[]; permissions?: HrPerm[]; evaluations?: HrEval[]
+  options?: Record<string, any>
+}
+export interface HrEmployeeOptions {
+  departments: HrDepartment[]
+  system_users: { id: number; name: string; type_label: string }[]
+}
+export interface HrCalendarDay {
+  date: string; day: number; day_name: string
+  is_today: boolean; leaves_count: number; permissions_count: number
+  has_absence: boolean
+  absent_employees: { employee_id: number; name: string; kind: string; kind_label: string; type: string; type_label: string }[]
+}
+export interface HrDashboardData {
+  kpis: {
+    active_employees_count: number; on_leave_today_count: number
+    pending_requests_count: number; open_objections_count: number
+    monthly_evaluation: { period: string; period_formatted: string; average_percentage: number; evaluated_count: number; total_count: number }
+  }
+  departments_summary: HrDepartment[]
+  absence_calendar: { month: string; month_label: string; days_in_month: number; days: HrCalendarDay[] }
+  on_leave_today: { employee_id: number; name: string; leave_type: string; leave_type_label: string; to_date: string; to_date_formatted: string }[]
+  pending_requests: (HrLeave | HrPerm)[]
+  open_objections: HrEval[]
+}
+export interface HrEvalsTab {
+  employees: HrEmployee[]
+  evaluations: HrEval[]
+  open_objections: HrEval[]
+  month: string; month_label: string
+}
+export interface HrSettings {
+  perm_monthly_hours: number; weekend: number[]
+  departments: HrDepartment[]
+}
+export interface MyHrPage {
+  notifications: { id: number; text: string; kind: string; read: boolean; created_at: string }[]
+  kpis: { leave_balance: number; used_leaves: number; perm_used_hours: string; last_eval_pct: number | null; last_eval_month: string | null }
+  latest_requests: (HrLeave | HrPerm)[]
+  options: { leave_types: { value: string; label: string }[]; perm_types: { value: string; label: string }[]; colleagues: { id: number; name: string }[] }
+}
+
+
+// ============================================================
 // ==================== PROPERTIES & CONTRACTS TYPES ===========
 // ============================================================
 export interface PropertyOwnerRef { id: number; name: string; username?: string; phone?: string; email?: string }
