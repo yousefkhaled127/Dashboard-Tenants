@@ -144,6 +144,7 @@ const navItems = computed(() => {
       { to: '/supervisor/maintenance',    label: 'أعمال الصيانة' },
       { to: '/supervisor/tenantrequests', label: 'طلبات صيانة المستأجرين', badge: pendingMaintReqCount.value || null },
       { to: '/supervisor/notices',        label: 'الإشعارات', badge: nb },
+      { to: '/supervisor/myhr',            label: 'شؤوني الوظيفية' },
       { to: '/supervisor/smslog',         label: 'رسائلي (SMS)' },
       { to: '/supervisor/settings',       label: 'كلمة المرور والبيانات' },
     ]
@@ -164,6 +165,7 @@ const navItems = computed(() => {
       { to: '/supervisor/notices',        label: 'الإشعارات',         badge: nb },
       { to: '/supervisor/properties',     label: 'إدارة الأملاك والعقود' },
       { to: '/supervisor/hr',             label: 'الموارد البشرية' },
+      { to: '/supervisor/myhr',           label: 'شؤوني الوظيفية' },
       { to: '/supervisor/reports',        label: 'التقارير الشهرية' },
       { to: '/supervisor/smslog',         label: 'سجل رسائل SMS' },
       { to: '/supervisor/settings',       label: 'كلمة المرور والبيانات' },
@@ -188,6 +190,7 @@ const navItems = computed(() => {
     { to: '/supervisor/maintenance',    label: 'أعمال الصيانة' },
     { to: '/supervisor/tenantrequests', label: 'طلبات صيانة المستأجرين',   badge: pendingMaintReqCount.value || null },
     { to: '/supervisor/hr',             label: 'الموارد البشرية' },
+    { to: '/supervisor/myhr',           label: 'شؤوني الوظيفية' },
     { to: '/supervisor/reports',        label: 'التقارير الشهرية' },
     { to: '/supervisor/smslog',         label: 'سجل رسائل SMS' },
     { to: '/supervisor/settings',       label: 'كلمة المرور والبيانات' },
